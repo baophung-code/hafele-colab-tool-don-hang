@@ -15,7 +15,8 @@ import datetime
 from .chuan_hoa import ghep_dia_chi, ten_ship_to, thong_tin_nguoi_nhan
 from .dia_chi_cu import chuan_ten
 
-COT_TRONG = ["F", "H", "R", "S"]
+COT_TRONG = ["F", "H", "R"]
+NGUOI_THANH_TOAN_VAN_CHUYEN_MAC_DINH = "Người giao hàng"
 MA_HINH_THUC_THANH_TOAN_MAC_DINH = "Congno"
 
 
@@ -233,6 +234,7 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
             "M": ten_ship_to(d.get("Name", ""), d.get("Name 2", "")),
             "N": dia_chi, "O": ten_tinh, "P": quan,
             "Q": MA_HINH_THUC_THANH_TOAN_MAC_DINH,
+            "S": NGUOI_THANH_TOAN_VAN_CHUYEN_MAC_DINH,
             "T": cot_t, "U": cot_u, "V": str(d.get("Handling Unit", "")).strip(), "W": cot_w,
             "X": "Ghepxe", "Y": loai_dich_vu,
             "AA": thong_tin_nguoi_nhan(d, cfg.cot_dia_chi, cfg.cum_tu),
