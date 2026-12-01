@@ -1,6 +1,6 @@
 # scripts/tool/ghi_excel.py
 # -*- coding: utf-8 -*-
-"""Ghi file kết quả: sheet 'Upload' (27 cột).
+"""Ghi file kết quả: sheet 'Upload' (26 cột).
 
 Từ 05/11/2026: bỏ hẳn sheet ẩn `_TenSoldTo` (gắn với luồng Sold-to/Ship-to gỡ cùng đợt —
 STM tự làm việc đó qua TMS-15494). Nhưng các hàm đọc lại/ghi đè (doc_lai_upload,
@@ -26,7 +26,7 @@ TEN_COT = [
     "Tên hàng hóa/đơn vị tính", "Số lượng", "Storage location",
     "Mã điểm lấy hàng", "Mã Sold to", "Mã Ship to", "Tên Ship to", "Địa chỉ",
     "Tỉnh điểm giao hàng", "Quận điểm giao hàng", "Mã hình thức thanh toán",
-    "Giá chuyến COD", "Khách hàng trả phí vận chuyển (Có/ Không)", "ETD", "ETA",
+    "Người thanh toán tiền vận chuyển", "ETD", "ETA",
     "Mã HU", "Ngày bán hàng", "Ghi chú đơn hàng", "Loại vận chuyển", "Loại dịch vụ",
     "Thông tin người nhận", "Lý do cảnh báo",
 ]
@@ -34,7 +34,8 @@ TEN_COT = [
 # Z ("Ghi chú đơn hàng") chèn giữa W và X -> không dùng range chữ cái liên tục
 # được nữa, phải liệt kê tay đúng thứ tự cột thật. "AB" (cuối, "Lý do cảnh báo")
 # không phải khoá thường có trong dong[i] -> ghi riêng từ r["_ly_do"], xem _sheet_upload.
-KHOA = [k for k in "ABCDEFGHIJKLMNOPQRSTUVW" if k != "H"] + ["Z", "X", "Y", "AA", "AB"]
+# Bỏ cột "Giá chuyến COD" (khoá nội bộ "R", 02/12/2026) -> các cột sau dồn trái 1.
+KHOA = [k for k in "ABCDEFGHIJKLMNOPQRSTUVW" if k not in ("H", "R")] + ["Z", "X", "Y", "AA", "AB"]
 
 VANG = PatternFill("solid", start_color="FFF2CC", end_color="FFF2CC")
 DINH_DANG_NGAY = {"D": "dd/mm/yyyy", "T": "dd/mm/yyyy hh:mm",
