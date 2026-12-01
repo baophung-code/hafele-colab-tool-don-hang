@@ -59,6 +59,17 @@ def _mo_ta_mo_ho(dc):
 # Cặp (Mã điểm lấy hàng, Mã Ship to) coi là chuyển kho nội bộ, không phải giao khách.
 KHO_NOI_BO = {"VN10", "VN20"}
 
+# Từ kho VN10 giao tới các tỉnh miền Bắc này -> Loại vận chuyển "Kethopchuyenkho" (02/12/2026),
+# còn lại "Ghepxe". So sánh qua chuan_ten nên không phân biệt hoa/thường, dấu cũ/mới, tiền tố.
+LOAI_VC_MAC_DINH = "Ghepxe"
+LOAI_VC_KET_HOP_CHUYEN_KHO = "Kethopchuyenkho"
+KHO_KET_HOP_CHUYEN_KHO = "VN10"
+TINH_KET_HOP_CHUYEN_KHO = {chuan_ten(t) for t in (
+    "Bắc Giang", "Bắc Kạn", "Bắc Ninh", "Cao Bằng", "Điện Biên", "Hà Giang", "Hà Nam", "Hà Nội",
+    "Hà Tĩnh", "Hải Dương", "Hải Phòng", "Hòa Bình", "Hưng Yên", "Lai Châu", "Lạng Sơn", "Lào Cai",
+    "Nam Định", "Nghệ An", "Ninh Bình", "Phú Thọ", "Quảng Bình", "Quảng Ninh", "Sơn La",
+    "Thái Bình", "Thái Nguyên", "Thanh Hóa", "Tuyên Quang", "Vĩnh Phúc", "Yên Bái")}
+
 # Mã hàng là phí (vận chuyển/lắp đặt/phạt hợp đồng...), không phải hàng hóa thật
 # -> loại bỏ khỏi file upload, không cảnh báo. Khách chốt danh sách 20/10/2026.
 MA_HANG_PHI = {
@@ -224,6 +235,10 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
             cot_w = ""
 
         j = str(it.get("Plant", "")).strip()
+        loai_vc = (LOAI_VC_KET_HOP_CHUYEN_KHO
+                   if j == KHO_KET_HOP_CHUYEN_KHO
+                   and chuan_ten(ten_tinh) in TINH_KET_HOP_CHUYEN_KHO
+                   else LOAI_VC_MAC_DINH)
         loai_dich_vu = "Chuyển kho" if {j, l} == KHO_NOI_BO else "Giao hàng"
 
         r = {
@@ -236,7 +251,7 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
             "Q": MA_HINH_THUC_THANH_TOAN_MAC_DINH,
             "S": NGUOI_THANH_TOAN_VAN_CHUYEN_MAC_DINH,
             "T": cot_t, "U": cot_u, "V": str(d.get("Handling Unit", "")).strip(), "W": cot_w,
-            "X": "Ghepxe", "Y": loai_dich_vu,
+            "X": loai_vc, "Y": loai_dich_vu,
             "AA": thong_tin_nguoi_nhan(d, cfg.cot_dia_chi, cfg.cum_tu),
             "_thieu": thieu, "_ly_do": ly_do_dong, "_chi_tiet": chi_tiet_dong,
             "_dia_chi_goc": dia_chi_goc,
