@@ -80,16 +80,31 @@ TIEN_TO_MA_DON_STM = "311"
 # "Dong Nai province", Language=EN nhưng Ctr=VN) vẫn là địa chỉ VN -> không bị loại.
 MA_QUOC_GIA_VN = "VN"
 _CHU_NGOAI_LATIN = re.compile(
-    r"[Ͱ-ϿЀ-ԯ֐-ۿ฀-๿ᄀ-ᇿ"
-    r"぀-ヿ㐀-䶿一-鿿가-힯]")
+    r"[\u0370-\u052F\u0590-\u06FF\u0E00-\u0E7F\u1100-\u11FF"
+    r"\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
+# Tên nước ngoài viết bằng tiếng Anh trong địa chỉ. Cố ý KHÔNG có "Lao"/"Thai" đứng riêng vì
+# trùng "Lao Cai", "Thai Binh", "Thai Nguyen" (địa chỉ VN không dấu); cũng bỏ tên viết tắt
+# UK/USA/UAE/America vì hay là tên công ty VN ("Vp công ty UK" ở Cát Lái, 03/12/2026).
+_TEN_NUOC_NGOAI = re.compile(
+    r"\b(china|hong\s*kong|macau|taiwan|japan|korea|thailand|singapore|malaysia|indonesia|"
+    r"philippines|cambodia|laos|lao\s+pdr|myanmar|india|pakistan|bangladesh|dubai|"
+    r"united\s+arab\s+emirates|saudi\s+arabia|united\s+states|canada|"
+    r"mexico|brazil|united\s+kingdom|england|germany|france|italy|spain|netherlands|"
+    r"belgium|switzerland|sweden|poland|russia|turkey|australia|new\s+zealand)\b",
+    re.IGNORECASE)
+# Địa chỉ nhắc "Việt Nam" (vd "KCN Việt Nam - Singapore", "VSIP") là địa chỉ VN dù có tên nước
+# ngoài -> không xét tên nước ngoài (bug thật gặp trên data SAP 03/12/2026).
+_NHAC_VIET_NAM = re.compile(r"vi[eệ]t\s*nam|vsip", re.IGNORECASE)
 
 
 def la_dia_chi_nuoc_ngoai(d, dia_chi):
-    """d: dòng DO. True nếu mã quốc gia (Ctr) có và khác VN, hoặc địa chỉ chứa chữ ngoài Latin."""
+    """d: dòng DO. True nếu Ctr có và khác VN, địa chỉ chứa chữ ngoài Latin, hoặc có tên nước ngoài tiếng Anh."""
     ctr = str(d.get("Ctr", "")).strip().upper()
     if ctr and ctr != MA_QUOC_GIA_VN:
         return True
-    return bool(_CHU_NGOAI_LATIN.search(dia_chi))
+    if _CHU_NGOAI_LATIN.search(dia_chi):
+        return True
+    return bool(_TEN_NUOC_NGOAI.search(dia_chi) and not _NHAC_VIET_NAM.search(dia_chi))
 
 
 # Mã hàng là phí (vận chuyển/lắp đặt/phạt hợp đồng...), không phải hàng hóa thật

@@ -43,8 +43,7 @@ DINH_DANG_NGAY = {"D": "dd/mm/yyyy", "T": "dd/mm/yyyy hh:mm",
                   "U": "dd/mm/yyyy hh:mm", "W": "dd/mm/yyyy hh:mm"}
 RONG_COT = {"M": 38, "N": 60, "O": 20, "P": 20, "D": 13, "T": 17, "U": 17, "W": 17, "AA": 45}
 
-# Dropdown để user chọn nhanh (03/12/2026). errorStyle "warning": gõ giá trị ngoài danh sách
-# chỉ bị nhắc, không bị chặn.
+# Dropdown để user chọn nhanh (03/12/2026). errorStyle "stop": gõ giá trị ngoài danh sách bị chặn.
 DROPDOWN = {
     "X": ["NguyenchuyenFTL", "ChuyennhanhLTL", "ChuyenthuongLTL", "TuychonLTL", "Ghepxe",
           "Kethopchuyenkho"],
@@ -58,7 +57,7 @@ def them_dropdown(ws):
     for khoa, ds in DROPDOWN.items():
         cot = get_column_letter(KHOA.index(khoa) + 1)
         dv = DataValidation(type="list", formula1='"' + ",".join(ds) + '"', allow_blank=True,
-                            errorStyle="warning", showErrorMessage=True)
+                            errorStyle="stop", showErrorMessage=True)
         dv.add(f"{cot}2:{cot}{DROPDOWN_HANG_CUOI}")
         ws.add_data_validation(dv)
 
