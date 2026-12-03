@@ -144,8 +144,18 @@ def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh):
     if tra_dc is None:
         tra_dc = lambda dia_chi, tinh: {"N": dia_chi, "O": tinh, "P": "",
                                          "do_tin": "THAP", "ly_do": "khong_co_quan"}
+    bo_qua = []
     dong, canh_bao = dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong,
-                               cfg, bang_tinh, tra_dc)
+                               cfg, bang_tinh, tra_dc, bo_qua)
+    if bo_qua:
+        print(f"  Bỏ qua {len(bo_qua)} đơn (không đưa vào file upload):")
+        theo_ly_do = {}
+        for b in bo_qua:
+            nhom = ("Mã đơn hàng không bắt đầu bằng 311" if "không bắt đầu" in b["ly_do"]
+                    else b["ly_do"])
+            theo_ly_do[nhom] = theo_ly_do.get(nhom, 0) + 1
+        for ly_do, n in theo_ly_do.items():
+            print(f"      - {ly_do}: {n} đơn")
 
     if not dong:
         raise LoiNguoiDung(

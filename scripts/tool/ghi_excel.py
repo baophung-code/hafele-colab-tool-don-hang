@@ -12,6 +12,7 @@ import datetime
 import openpyxl
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from .xlsx_shared_strings import chuyen_sang_shared_strings
 
@@ -42,6 +43,26 @@ DINH_DANG_NGAY = {"D": "dd/mm/yyyy", "T": "dd/mm/yyyy hh:mm",
                   "U": "dd/mm/yyyy hh:mm", "W": "dd/mm/yyyy hh:mm"}
 RONG_COT = {"M": 38, "N": 60, "O": 20, "P": 20, "D": 13, "T": 17, "U": 17, "W": 17, "AA": 45}
 
+# Dropdown để user chọn nhanh (03/12/2026). errorStyle "warning": gõ giá trị ngoài danh sách
+# chỉ bị nhắc, không bị chặn.
+DROPDOWN = {
+    "X": ["NguyenchuyenFTL", "ChuyennhanhLTL", "ChuyenthuongLTL", "TuychonLTL", "Ghepxe",
+          "Kethopchuyenkho"],
+    "S": ["Người giao hàng", "Người nhận hàng"],
+}
+DROPDOWN_HANG_CUOI = 5000
+
+
+def them_dropdown(ws):
+    """Gắn list dropdown cho cột Loại vận chuyển + Người thanh toán tiền vận chuyển."""
+    for khoa, ds in DROPDOWN.items():
+        cot = get_column_letter(KHOA.index(khoa) + 1)
+        dv = DataValidation(type="list", formula1='"' + ",".join(ds) + '"', allow_blank=True,
+                            errorStyle="warning", showErrorMessage=True)
+        dv.add(f"{cot}2:{cot}{DROPDOWN_HANG_CUOI}")
+        ws.add_data_validation(dv)
+
+
 # Khách không rành flow tool, chỉ cần biết: cái nào TỰ SỬA được trên Excel,
 # cái nào phải BÁO LẠI vì thiếu ngay từ dữ liệu SAP gốc (tool không có gì để suy).
 NHOM_SAP = "Thiếu dữ liệu SAP gốc"
@@ -57,7 +78,6 @@ _LOAI_TO_NHOM = {
     "Số lượng ≤ 0": NHOM_SAP,
     "Thiếu Mã Sold to": NHOM_SAP,
     "Thiếu Mã Ship to": NHOM_SAP,
-    "Mã vùng Rg không khớp Tỉnh từ địa chỉ": NHOM_SAP,
     "Tỉnh SAP và tỉnh theo toạ độ khác nhau": NHOM_DIA_CHI,
     "Địa chỉ cần soát": NHOM_DIA_CHI,
     "Có nhiều Quận/Huyện cũ ứng với địa chỉ này": NHOM_DIA_CHI,
@@ -121,6 +141,7 @@ def _sheet_upload(ws, dong):
 
     for k, w in RONG_COT.items():
         ws.column_dimensions[get_column_letter(KHOA.index(k) + 1)].width = w
+    them_dropdown(ws)
 
 
 LOAI_THIEU_NGAY = "Thiếu ngày gửi / ETD (cột D, T)"

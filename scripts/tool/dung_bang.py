@@ -11,6 +11,7 @@ Sơ đồ dựng:
            └─ join UOM theo Mã đơn hàng  <- lấy Mã Ship to
 """
 import datetime
+import re
 
 from .chuan_hoa import ghep_dia_chi, ten_ship_to, thong_tin_nguoi_nhan
 from .dia_chi_cu import chuan_ten
@@ -70,6 +71,27 @@ TINH_KET_HOP_CHUYEN_KHO = {chuan_ten(t) for t in (
     "Nam Định", "Nghệ An", "Ninh Bình", "Phú Thọ", "Quảng Bình", "Quảng Ninh", "Sơn La",
     "Thái Bình", "Thái Nguyên", "Thanh Hóa", "Tuyên Quang", "Vĩnh Phúc", "Yên Bái")}
 
+# Chỉ upload đơn có Mã đơn hàng STM bắt đầu bằng 311 (yêu cầu 03/12/2026). Đơn khác —
+# nhóm DECO (mã 8 số), mã trống... — bị bỏ qua, không cảnh báo.
+TIEN_TO_MA_DON_STM = "311"
+
+# Địa chỉ nước ngoài: SAP có cột Ctr (mã quốc gia) khác VN, hoặc địa chỉ viết bằng chữ không
+# phải Latin (Hán/Nhật/Hàn/Thái/Nga/Ả Rập...). Địa chỉ tiếng Anh không dấu của VN (vd
+# "Dong Nai province", Language=EN nhưng Ctr=VN) vẫn là địa chỉ VN -> không bị loại.
+MA_QUOC_GIA_VN = "VN"
+_CHU_NGOAI_LATIN = re.compile(
+    r"[Ͱ-ϿЀ-ԯ֐-ۿ฀-๿ᄀ-ᇿ"
+    r"぀-ヿ㐀-䶿一-鿿가-힯]")
+
+
+def la_dia_chi_nuoc_ngoai(d, dia_chi):
+    """d: dòng DO. True nếu mã quốc gia (Ctr) có và khác VN, hoặc địa chỉ chứa chữ ngoài Latin."""
+    ctr = str(d.get("Ctr", "")).strip().upper()
+    if ctr and ctr != MA_QUOC_GIA_VN:
+        return True
+    return bool(_CHU_NGOAI_LATIN.search(dia_chi))
+
+
 # Mã hàng là phí (vận chuyển/lắp đặt/phạt hợp đồng...), không phải hàng hóa thật
 # -> loại bỏ khỏi file upload, không cảnh báo. Khách chốt danh sách 20/10/2026.
 MA_HANG_PHI = {
@@ -86,8 +108,12 @@ MA_HANG_PHI = {
 }
 
 
-def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh, tra_dc):
+def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh, tra_dc,
+              bo_qua=None):
     """-> (dong, canh_bao)
+
+    bo_qua: list tuỳ chọn, hàm append {"odo", "ly_do"} cho mỗi ODO bị bỏ qua (mã đơn không
+            bắt đầu 311 / địa chỉ nước ngoài) để nơi gọi in log.
 
     tra_dc: hàm (dia_chi_goc, ten_tinh_rg) -> dict(N, O, P, do_tin, ly_do) — xem
             scripts/tool/dia_chi_cu.py:tra_dia_chi(), cửa duy nhất để suy Tỉnh/Quận/Phường
@@ -123,7 +149,12 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
         if odo not in gio_xuat and isinstance(g, datetime.time):
             gio_xuat[odo] = g
 
-    dong, da_bao = [], set()
+    dong, da_bao, da_bo_qua = [], set(), set()
+
+    def bo_qua_odo(odo, ly_do):
+        if bo_qua is not None and odo not in da_bo_qua:
+            bo_qua.append({"odo": odo, "ly_do": ly_do})
+        da_bo_qua.add(odo)
 
     def bao(odo, loai, chi_tiet=""):
         if (odo, loai) in da_bao:
@@ -140,6 +171,16 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
         if str(it.get("Material", "")).strip() in MA_HANG_PHI:
             continue                        # mã phí, không phải hàng hóa — bỏ, không cảnh báo
 
+        ma_don = str(d.get(ten_cot_ma_don, "")).strip()
+        if not ma_don.startswith(TIEN_TO_MA_DON_STM):
+            bo_qua_odo(odo, f"Mã đơn hàng '{ma_don}' không bắt đầu bằng {TIEN_TO_MA_DON_STM}")
+            continue
+
+        dia_chi = ghep_dia_chi(d, cfg.cot_dia_chi, cfg.cum_tu)
+        if la_dia_chi_nuoc_ngoai(d, dia_chi):
+            bo_qua_odo(odo, "Địa chỉ nước ngoài / tiếng nước ngoài")
+            continue
+
         thieu, ly_do_dong, chi_tiet_dong = [], [], {}
 
         def danh_dau(loai, cot_moi, chi_tiet=""):
@@ -151,11 +192,6 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
                 ly_do_dong.append(loai)
                 if chi_tiet:
                     chi_tiet_dong[loai] = chi_tiet
-
-        ma_don = str(d.get(ten_cot_ma_don, "")).strip()
-        if not ma_don:
-            danh_dau("Thiếu Mã đơn hàng", ["B"],
-                      "SAP không có dữ liệu cho delivery này")
 
         # Thiếu Mã đặt hàng (Reference Document) không cảnh báo - khách xác nhận
         # 21/10/2026 không cần báo, khác với Mã đơn hàng vẫn giữ cảnh báo.
@@ -187,7 +223,6 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
         rg = str(d.get("Rg", "")).strip()
         ten_tinh_rg, tin_cay_rg = bang_tinh.get(rg, ("", ""))
 
-        dia_chi = ghep_dia_chi(d, cfg.cot_dia_chi, cfg.cum_tu)
         dia_chi_goc = dia_chi
 
         dc = tra_dc(dia_chi, ten_tinh_rg)
@@ -213,15 +248,8 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
                       "Địa chỉ SAP không ghi tên tỉnh, cần điền tay")
         elif tin_cay_rg == "thap" and dc["do_tin"] != "CAO":
             danh_dau("Tỉnh độ tin cậy thấp", ["O"], f"Tool đoán {ten_tinh}, cần soát lại")
-        # Trọng tài ngược: mã vùng Rg (bảng T005S 63 mã ĐVHC cũ khách cung cấp) so với
-        # Tỉnh suy từ CHỮ địa chỉ — lệch thì tô vàng để khách soát, nhưng OUTPUT vẫn LẤY
-        # THEO ĐỊA CHỈ (chốt 12/11/2026: tin địa chỉ hơn Rg vì Rg hay bị nhập sai / gán
-        # theo địa giới tỉnh mới 2025). So ở cấp tỉnh CŨ như khách yêu cầu: nếu lệch
-        # nhiều thì chính là dấu hiệu nhập sai Rg nhiều, để khách chủ động sửa ở SAP.
-        elif ten_tinh_rg and chuan_ten(ten_tinh) != chuan_ten(ten_tinh_rg):
-            danh_dau("Mã vùng Rg không khớp Tỉnh từ địa chỉ", ["O"],
-                      f"Mã vùng SAP (Rg={rg}) ứng với '{ten_tinh_rg}' nhưng địa chỉ suy ra "
-                      f"'{ten_tinh}' — đã lấy theo địa chỉ, soát lại Rg hoặc địa chỉ ở SAP")
+        # Mã vùng Rg không khớp Tỉnh suy từ địa chỉ: KHÔNG cảnh báo nữa (bỏ 03/12/2026).
+        # Output vẫn lấy Tỉnh theo địa chỉ; Rg chỉ còn làm trọng tài trong tra_dc.
 
         sl = it.get("Delivery quantity", "")
         if isinstance(sl, (int, float)) and sl <= 0:
