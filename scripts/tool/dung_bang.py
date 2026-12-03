@@ -242,6 +242,11 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
 
         dc = tra_dc(dia_chi, ten_tinh_rg)
         ten_tinh, quan = dc["O"], dc["P"]
+        # Địa chỉ không suy ra được Tỉnh mà SAP có mã vùng Rg -> điền Tỉnh từ Rg, không tô
+        # vàng (user chốt 03/12/2026, đổi hướng so với 30/10: trước đây để trống + cảnh báo).
+        # Rg theo ĐVHC 2025 nên có thể lệch tỉnh cũ ~20% — user chấp nhận rủi ro này.
+        if not ten_tinh and ten_tinh_rg:
+            ten_tinh = ten_tinh_rg
         if dc["N"]:
             dia_chi = dc["N"]
 
