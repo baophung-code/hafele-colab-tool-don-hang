@@ -97,6 +97,13 @@ def chuan_ten(s):
     return s.replace("y", "i")
 
 
+def _gon(ct):
+    """Dạng rút gọn của 1 tên đã qua chuan_ten(), chỉ dùng để tra DỰ PHÒNG khi tra chính xác
+    không ra: đuôi k ≈ c ở cuối mỗi từ + bỏ khoảng trắng. 'krong pak' / 'krongpak' / 'krong
+    pac' -> 'krongpac' (bug thật 02/12/2026: khách gõ 'Xã KrôngPắk', crosswalk ghi 'Xã Krông Pắc')."""
+    return re.sub(r"\s+", "", re.sub(r"k\b", "c", ct))
+
+
 def _giu_dau(s):
     """Chuẩn hoá NHẸ: hạ chữ thường, gộp khoảng trắng — GIỮ NGUYÊN mọi dấu (kể cả dấu
     thanh) và tiền tố. Dùng làm TRỌNG TÀI phân xử cuối khi mơ hồ do chuan_ten() cố ý
@@ -129,6 +136,8 @@ class DuLieu:
         # (tinh_cu, quan_cu) -> {_giu_dau(tên phường cũ/mới của quận đó), ...} — trọng
         # tài phân xử mơ hồ do dấu thanh bị gộp mất trong chuan_ten() (xem _giu_dau()).
         self._phuong_dau = {}
+        self.phuong_moi_gon = {}       # _gon(chuan_ten(phuong_moi)) -> [(tinh_cu, quan_cu), ...]
+        self.phuong_cu_gon = {}        # _gon(chuan_ten(phuong_cu)) -> [...]
         self._tinh_moi = {}            # chuan_ten(tinh_cu) -> tên tỉnh MỚI 2025
 
         for d in csv.DictReader(f_crosswalk):
@@ -141,6 +150,7 @@ class DuLieu:
             pm = chuan_ten(pm_goc)
             if pm:
                 self.phuong_moi.setdefault(pm, []).append(k)
+                self.phuong_moi_gon.setdefault(_gon(pm), []).append(k)
                 loai_pm = _loai_rieng_phuong(pm_goc)
                 if loai_pm:
                     self.phuong_moi_co_cap.setdefault((loai_pm, pm), []).append(k)
@@ -152,6 +162,9 @@ class DuLieu:
                 ds_flat = self.phuong_cu_flat.setdefault(chuan_ten(phuong_cu), [])
                 if k not in ds_flat:
                     ds_flat.append(k)
+                ds_gon = self.phuong_cu_gon.setdefault(_gon(chuan_ten(phuong_cu)), [])
+                if k not in ds_gon:
+                    ds_gon.append(k)
 
         # Tất cả tên tỉnh (cũ + mới 2025) ở dạng chuan_ten — dùng để biết text SAP có
         # nêu bất kỳ 1 Tỉnh thật nào không (nhận cả ứng viên khong_ro không tiền tố).
@@ -577,6 +590,13 @@ def suy_dvhc_tu_text(dia_chi_goc, ten_tinh_rg, du_lieu):
                 else:
                     tim = list(dict.fromkeys(
                         du_lieu.phuong_moi.get(alt, []) + du_lieu.phuong_cu_flat.get(alt, [])))
+        if not tim:
+            # Dự phòng cuối: tra theo dạng rút gọn (đuôi k≈c, bỏ khoảng trắng) — chỉ chạy khi
+            # mọi cách tra chính xác đều rỗng nên không làm đổi kết quả các ca đã ra.
+            g = _gon(ct)
+            tim = list(du_lieu.phuong_moi_gon.get(g, []))
+            if not _chi_moi:
+                tim = list(dict.fromkeys(tim + du_lieu.phuong_cu_gon.get(g, [])))
         return tim
 
     if chon is None:
