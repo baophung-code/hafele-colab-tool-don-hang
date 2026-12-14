@@ -196,6 +196,13 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
             bo_qua_odo(odo, "Địa chỉ nước ngoài / tiếng nước ngoài")
             continue
 
+        # Số lượng <= 0: loại hẳn line khỏi file upload, không cảnh báo (user chốt 14/12/2026,
+        # đổi hướng so với cách cũ tô vàng cột G + báo "Số lượng ≤ 0"). Loại ở mức LINE
+        # (ODO × Material), đơn vẫn còn các line khác > 0.
+        sl = it.get("Delivery quantity", "")
+        if isinstance(sl, (int, float)) and sl <= 0:
+            continue
+
         thieu, ly_do_dong, chi_tiet_dong = [], [], {}
 
         def danh_dau(loai, cot_moi, chi_tiet=""):
@@ -270,10 +277,6 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
             danh_dau("Tỉnh độ tin cậy thấp", ["O"], f"Tool đoán {ten_tinh}, cần soát lại")
         # Mã vùng Rg không khớp Tỉnh suy từ địa chỉ: KHÔNG cảnh báo nữa (bỏ 03/12/2026).
         # Output vẫn lấy Tỉnh theo địa chỉ; Rg chỉ còn làm trọng tài trong tra_dc.
-
-        sl = it.get("Delivery quantity", "")
-        if isinstance(sl, (int, float)) and sl <= 0:
-            danh_dau("Số lượng ≤ 0", ["G"], f"mã hàng {it.get('Material', '')} có số lượng {sl}")
 
         ngay_ban = d.get("Ac.GI date")
         if isinstance(ngay_ban, datetime.datetime):
