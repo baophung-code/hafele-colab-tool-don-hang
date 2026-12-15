@@ -412,6 +412,24 @@ def _bo_ngoac_bao_quanh(s):
     return t
 
 
+_NGOAC_GIUA = re.compile(r"[(\[{]([^()\[\]{}]*)[)\]}]")
+
+
+def _tach_ngoac_giua_manh(m):
+    """Mảnh còn ngoặc chú thích DÍNH GIỮA/ĐUÔI (không bọc trọn mảnh) như 'Dĩ An (Tân Đông
+    Hiệp Cũ)' hay 'Long Nguyên(Bàu Cát)' → tách phần trong ngoặc ra MẢNH RIÊNG, để tên hành
+    chính đứng TRƯỚC ngoặc không bị dính thành blob → phân loại nhầm 'khong_ro' → báo
+    'khong_co_quan' oan. Ngoặc BỌC TRỌN cả mảnh ('(Quận 10)') đã do _bo_ngoac_bao_quanh lo
+    trước nên tới đây không còn → trả về chính nó. Ca thật khách báo 14/12/2026:
+    'Hẻm 29, Đường DT743, Dĩ An (Tân Đông Hiệp Cũ)', '…Long Nguyên(Bàu Cát)'."""
+    t = str(m).strip()
+    if not _NGOAC_GIUA.search(t):
+        return [t]
+    trong = _NGOAC_GIUA.findall(t)
+    ngoai = _NGOAC_GIUA.sub(" ", t)
+    return [p.strip() for p in ([ngoai] + trong) if p.strip()]
+
+
 _NAY_LA = re.compile(r"(?i)\bnay\s+l[aà]\b")
 
 
@@ -438,6 +456,31 @@ def _bo_old_truoc_nay_la(dia_chi):
     return ", ".join(m for m in (truoc + sau) if m)
 
 
+def _quet_duoi_quan(manh_ct_list, du_lieu):
+    """Dò tên Quận/Huyện/TP DÍNH ĐUÔI một mảnh mà SAP không tách bằng dấu phẩy và không có
+    tiền tố cấp ('Phường/Quận/TP...') — vd 'Số 01 Lê Phụng Hiểu Rạch Giá' (cả cụm thành 1
+    blob khong_ro, không khớp bảng quận). Thử các cụm 2..4 TỪ ở CUỐI mỗi mảnh (bản chuan_ten),
+    dài-trước-ngắn-sau, dừng ở cụm DÀI NHẤT khớp ten_quan của mảnh đó. Chỉ nhận cụm >=2 từ để
+    không biến số nhà/từ đơn ('1', 'gia') thành quận. -> list[(tinh_cu, quan_cu)] dedup.
+
+    CHỈ gọi như phương án CUỐI khi mọi cách khớp chuẩn (nguyên mảnh + theo phường) đều trượt —
+    không đổi hành vi ca đang ra đúng. Ca thật khách báo 14/12/2026: 'Số 01 Lê Phụng Hiểu Rạch
+    Giá, m' (Rg=Kiên Giang→An Giang) ra khong_co_quan vì 'Rạch Giá' dính liền tên đường."""
+    uv = []
+    for ct in manh_ct_list:
+        tu = ct.split()
+        if len(tu) < 2:
+            continue
+        for n in range(min(4, len(tu)), 1, -1):
+            ds = du_lieu.ten_quan.get(" ".join(tu[-n:]))
+            if ds:
+                for k in ds:
+                    if k not in uv:
+                        uv.append(k)
+                break
+    return uv
+
+
 def suy_dvhc_tu_text(dia_chi_goc, ten_tinh_rg, du_lieu):
     """Suy Tỉnh/Quận/Phường CŨ thuần từ chữ trong địa chỉ SAP — KHÔNG toạ độ, KHÔNG mạng.
 
@@ -452,7 +495,8 @@ def suy_dvhc_tu_text(dia_chi_goc, ten_tinh_rg, du_lieu):
                              if unicodedata.category(c) != "Mn").lower()
     co_nay_la = bool(_NAY_LA.search(_kd(dia_chi_goc)))
     dia_chi_goc = _bo_old_truoc_nay_la(dia_chi_goc)
-    manh = [_bo_ngoac_bao_quanh(m) for m in str(dia_chi_goc).split(",") if m.strip()]
+    manh = [mm for m in str(dia_chi_goc).split(",") if m.strip()
+            for mm in _tach_ngoac_giua_manh(_bo_ngoac_bao_quanh(m))]
     phan = [_phan_loai_manh(m) for m in manh]
     manh_quan = [ct for cap, ct in phan if cap == "quan"]
     manh_phuong = [ct for cap, ct in phan if cap == "phuong"]
@@ -636,6 +680,22 @@ def suy_dvhc_tu_text(dia_chi_goc, ten_tinh_rg, du_lieu):
                     return {"tinh_cu": tinh_mo_ho(bo, loc), "quan_cu": "", "phuong_cu": "",
                             "do_tin": "THAP", "ly_do": "mo_ho", "ung_vien": uv_ra,
                             "ung_vien_nguon": [(k, nguon_cua.get(k, [])) for k in uv_ra]}
+
+    if chon is None and manh_khong_ro:
+        # Phương án cuối: tên quận/TP dính đuôi blob địa chỉ, không dấu phẩy/tiền tố tách.
+        # Điền luôn Tỉnh theo ứng viên đuôi (tự mang tỉnh CŨ đúng chuẩn STM). Không cần Rg,
+        # nhưng nếu đuôi trùng tên ở nhiều tỉnh thì dùng Rg/text làm trọng tài; không phân
+        # xử được -> vẫn để trống, không đoán bừa.
+        duoi = list(dict.fromkeys(_quet_duoi_quan(manh_khong_ro, du_lieu)))
+        if co_tinh_text:
+            # Text đã nêu Tỉnh -> không nhận đuôi ở Tỉnh khác (cùng guard bug 39013).
+            duoi = [k for k in duoi if khop_tinh(k[0])]
+        if len(duoi) > 1:
+            loc = [k for k in duoi if khop_tinh(k[0])]
+            if len(loc) == 1:
+                duoi = loc
+        if len(duoi) == 1:
+            chon = duoi[0]
 
     if chon is None:
         return {"tinh_cu": "", "quan_cu": "", "phuong_cu": "",
