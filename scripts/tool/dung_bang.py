@@ -124,7 +124,7 @@ MA_HANG_PHI = {
 
 
 def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh, tra_dc,
-              bo_qua=None):
+              bo_qua=None, da_upload=None):
     """-> (dong, canh_bao)
 
     bo_qua: list tuỳ chọn, hàm append {"odo", "ly_do"} cho mỗi ODO bị bỏ qua (mã đơn không
@@ -189,6 +189,10 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
         ma_don = str(d.get(ten_cot_ma_don, "")).strip()
         if not ma_don.startswith(TIEN_TO_MA_DON_STM):
             bo_qua_odo(odo, f"Mã đơn hàng '{ma_don}' không bắt đầu bằng {TIEN_TO_MA_DON_STM}")
+            continue
+
+        if da_upload and ma_don in da_upload:
+            bo_qua_odo(odo, "Đã upload ở lần trước")
             continue
 
         dia_chi = ghep_dia_chi(d, cfg.cot_dia_chi, cfg.cum_tu)

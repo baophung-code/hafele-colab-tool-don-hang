@@ -25,6 +25,7 @@ from .ghi_excel import (GIAI_THICH_NHOM, LOAI_SO_LUONG_AM, LOAI_THIEU_NGAY,
                          xoa_canh_bao_dia_chi, xoa_canh_bao_sap_goc)
 from .nhan_dien_file import nhan_dien_thu_muc
 from . import trackasia_api
+from . import don_da_upload
 
 
 _GIO_VN = datetime.timezone(datetime.timedelta(hours=7))
@@ -98,7 +99,8 @@ def tao_tra_dc(duong_dan_du_lieu, cfg=None):
     return lambda dia_chi, tinh: tra_dia_chi(dia_chi, tinh, du_lieu, lay_geocode)
 
 
-def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh):
+def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh,
+         url_apps_script=None, secret_apps_script=None):
     thu_muc_vao, thu_muc_ra = Path(thu_muc_vao), Path(thu_muc_ra)
     if not thu_muc_vao.is_dir():
         raise LoiNguoiDung(
@@ -144,18 +146,26 @@ def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh):
     if tra_dc is None:
         tra_dc = lambda dia_chi, tinh: {"N": dia_chi, "O": tinh, "P": "",
                                          "do_tin": "THAP", "ly_do": "khong_co_quan"}
+    da_upload = don_da_upload.tai_danh_sach(url_apps_script, secret_apps_script)
+    if url_apps_script and not da_upload:
+        print("  [!] Không tải được danh sách đã upload — bỏ qua bộ lọc lần này.")
     bo_qua = []
     dong, canh_bao = dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong,
-                               cfg, bang_tinh, tra_dc, bo_qua)
+                               cfg, bang_tinh, tra_dc, bo_qua, da_upload=da_upload)
     if bo_qua:
-        print(f"  Bỏ qua {len(bo_qua)} đơn (không đưa vào file upload):")
-        theo_ly_do = {}
-        for b in bo_qua:
-            nhom = ("Mã đơn hàng không bắt đầu bằng 311" if "không bắt đầu" in b["ly_do"]
-                    else b["ly_do"])
-            theo_ly_do[nhom] = theo_ly_do.get(nhom, 0) + 1
-        for ly_do, n in theo_ly_do.items():
-            print(f"      - {ly_do}: {n} đơn")
+        so_up = sum(1 for b in bo_qua if b["ly_do"] == "Đã upload ở lần trước")
+        if so_up:
+            print(f"  Bỏ qua {so_up} đơn đã upload ở lần trước.")
+        con_lai = [b for b in bo_qua if b["ly_do"] != "Đã upload ở lần trước"]
+        if con_lai:
+            print(f"  Bỏ qua {len(con_lai)} đơn (không đưa vào file upload):")
+            theo_ly_do = {}
+            for b in con_lai:
+                nhom = ("Mã đơn hàng không bắt đầu bằng 311" if "không bắt đầu" in b["ly_do"]
+                        else b["ly_do"])
+                theo_ly_do[nhom] = theo_ly_do.get(nhom, 0) + 1
+            for ly_do, n in theo_ly_do.items():
+                print(f"      - {ly_do}: {n} đơn")
 
     if not dong:
         raise LoiNguoiDung(
@@ -180,6 +190,30 @@ def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh):
             for k, v in sorted(theo_loai.items(), key=lambda x: -x[1]):
                 print(f"      - {k}: {v} đơn")
     return duong_dan_ra
+
+
+def xac_nhan_da_upload(duong_dan_file, url_apps_script, secret_apps_script):
+    """Đọc mã đơn 311 (cột B) trong file khách VỪA upload lên STM, lưu lên Drive.
+    Trả tổng số mã đang lưu trên Drive sau union."""
+    import openpyxl
+    wb = openpyxl.load_workbook(duong_dan_file, data_only=True, read_only=True)
+    ws = wb.active
+    ma = set()
+    for i, hang in enumerate(ws.iter_rows(values_only=True)):
+        if i == 0 or len(hang) < 2:        # bỏ header; cần ít nhất cột B
+            continue
+        v = str(hang[1] or "").strip()
+        if v.startswith("311"):
+            ma.add(v)
+    wb.close()
+    if not ma:
+        raise LoiNguoiDung(
+            "File chọn không có mã đơn 311 nào ở cột B. Hãy chọn đúng file "
+            "upload_STM_*.xlsx đã upload lên STM."
+        )
+    tong = don_da_upload.ghi_them(url_apps_script, secret_apps_script, ma)
+    print(f"  Đã lưu {len(ma)} mã đơn vừa upload (tổng trên Drive: {tong}).")
+    return tong
 
 
 def quet_lai_sau_sua_tay(thu_muc_ra, duong_dan_du_lieu, duong_dan_file=None):
