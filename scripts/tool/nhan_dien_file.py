@@ -12,7 +12,10 @@ from .doc_excel import doc_bang
 
 CHU_KY = {
     "DO": {"Delivery", "Handling Unit", "Sold-to pt", "Ac.GI date"},
-    "Item": {"Delivery", "Material", "Delivery quantity", "Base Unit of Measure"},
+    # 'Reference Document' thay 'Base Unit of Measure': cột đơn vị có biến thể tên
+    # ('Sales Unit' vs 'Base Unit of Measure', bug 16/12) và tool không đọc nó;
+    # 'Reference Document' ổn định ở mọi biến thể Item và đủ tách khỏi DO.
+    "Item": {"Delivery", "Material", "Delivery quantity", "Reference Document"},
     "SO": {"ERP Document", "Planned Pick Date", "Actual Time of Goods Issue"},
     "UOM": {"Shipment number", "Ship-To"},
 }
