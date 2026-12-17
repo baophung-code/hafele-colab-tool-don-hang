@@ -104,6 +104,17 @@ def _gon(ct):
     return re.sub(r"\s+", "", re.sub(r"k\b", "c", ct))
 
 
+def _chuan_landmark(s):
+    """Chuẩn hoá để DÒ landmark theo chuỗi con: bỏ dấu, hạ thường, gộp khoảng trắng, và
+    gộp 'khu cong nghiep' -> 'kcn' để 'KCN X' và 'Khu Công Nghiệp X' về cùng một dạng."""
+    t = unicodedata.normalize("NFD", str(s))
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = t.replace("đ", "d").replace("Đ", "D").lower()
+    t = re.sub(r"[^a-z0-9]+", " ", t).strip()
+    t = re.sub(r"\bkhu cong nghiep\b", "kcn", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def _giu_dau(s):
     """Chuẩn hoá NHẸ: hạ chữ thường, gộp khoảng trắng — GIỮ NGUYÊN mọi dấu (kể cả dấu
     thanh) và tiền tố. Dùng làm TRỌNG TÀI phân xử cuối khi mơ hồ do chuan_ten() cố ý
@@ -121,7 +132,8 @@ class DuLieu:
     Nhận file-like object (không phải đường dẫn) để test truyền StringIO vào được.
     """
 
-    def __init__(self, f_crosswalk, f_danh_muc, f_alias, f_phuong_pre2020_hcm=None):
+    def __init__(self, f_crosswalk, f_danh_muc, f_alias, f_phuong_pre2020_hcm=None,
+                 f_landmark=None):
         self.ten_quan = {}            # chuan_ten(quan_cu) -> [(tinh_cu, quan_cu), ...]
         self.phuong_moi = {}          # chuan_ten(phuong_moi) -> [(tinh_cu, quan_cu), ...]
         # (loai_rieng, chuan_ten(phuong_moi)) -> [...] — phân biệt Phường/Xã/Thị trấn,
@@ -217,6 +229,30 @@ class DuLieu:
                 ds = self.ten_quan.setdefault(chuan_ten(q_pre), [])
                 if k not in ds:
                     ds.append(k)
+
+        # Landmark cố định (KCN, khu công nghiệp...) -> ĐVHC CŨ chuẩn. Dùng khi tên khu nằm
+        # trên ranh/va chạm tên phường sáp nhập khiến suy chữ ra mơ hồ. Dò theo CHUỖI CON đã
+        # chuẩn hoá (_chuan_landmark); key dài khớp trước (longest-match-wins) để 'KCN Tân
+        # Bình Mở Rộng' (Bình Tân) không bị 'KCN Tân Bình' (Tân Phú) nuốt nếu sau này thêm.
+        self._landmark = []
+        if f_landmark is not None:
+            for d in csv.DictReader(f_landmark):
+                key = _chuan_landmark(d.get("landmark", ""))
+                if key:
+                    self._landmark.append(
+                        (key, (d.get("tinh_cu", "").strip(),
+                               d.get("quan_cu", "").strip(),
+                               d.get("phuong_cu", "").strip())))
+            self._landmark.sort(key=lambda kv: len(kv[0]), reverse=True)
+
+    def landmark_dvhc(self, dia_chi):
+        """Địa chỉ có chứa 1 landmark đã khai báo -> (tinh_cu, quan_cu, phuong_cu). Không có
+        -> None. Khớp theo chuỗi con đã chuẩn hoá; landmark dài khớp trước."""
+        t = _chuan_landmark(dia_chi)
+        for key, gia_tri in self._landmark:
+            if key in t:
+                return gia_tri
+        return None
 
     def quan_pre2020_hcm(self, phuong):
         """Phường ở TP Thủ Đức (HCM) -> tên quận pre-2020 (Quận 2/Quận 9/Quận Thủ
@@ -493,6 +529,12 @@ def suy_dvhc_tu_text(dia_chi_goc, ten_tinh_rg, du_lieu):
     """
     _kd = lambda s: "".join(c for c in unicodedata.normalize("NFD", str(s))
                              if unicodedata.category(c) != "Mn").lower()
+    # Landmark cố định (KCN...) chốt thẳng ĐVHC cũ, bỏ qua suy chữ — tên khu nằm trên
+    # ranh/va chạm tên phường sáp nhập hay làm suy chữ ra mơ hồ (xem DuLieu.landmark_dvhc).
+    lm = du_lieu.landmark_dvhc(dia_chi_goc)
+    if lm:
+        return {"tinh_cu": lm[0], "quan_cu": lm[1], "phuong_cu": lm[2],
+                "do_tin": "CAO", "ly_do": ""}
     co_nay_la = bool(_NAY_LA.search(_kd(dia_chi_goc)))
     dia_chi_goc = _bo_old_truoc_nay_la(dia_chi_goc)
     manh = [mm for m in str(dia_chi_goc).split(",") if m.strip()

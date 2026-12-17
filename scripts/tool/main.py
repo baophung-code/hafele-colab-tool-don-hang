@@ -70,12 +70,17 @@ def _nap_du_lieu_dia_chi(duong_dan_du_lieu):
         with open(d / "crosswalk_2025.csv", encoding="utf-8-sig") as f1, \
              open(d / "danh_muc_stm.csv", encoding="utf-8-sig") as f2, \
              open(d / "alias_ten.csv", encoding="utf-8-sig") as f3:
-            f4 = None
             p4 = d / "phuong_pre2020_hcm.csv"
-            if p4.exists():
-                with open(p4, encoding="utf-8-sig") as f4_open:
-                    return DuLieu(f1, f2, f3, f4_open)
-            return DuLieu(f1, f2, f3, f4)
+            p5 = d / "landmark_dvhc.csv"
+            f4 = open(p4, encoding="utf-8-sig") if p4.exists() else None
+            f5 = open(p5, encoding="utf-8-sig") if p5.exists() else None
+            try:
+                return DuLieu(f1, f2, f3, f4, f5)
+            finally:
+                if f4 is not None:
+                    f4.close()
+                if f5 is not None:
+                    f5.close()
     except Exception:
         return None
 
