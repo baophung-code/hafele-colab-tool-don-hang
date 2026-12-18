@@ -17,7 +17,7 @@ from pathlib import Path
 from .cau_hinh import doc_bang_ma_tinh, doc_config
 from .dia_chi_cu import DuLieu, tra_dia_chi
 from .doc_excel import doc_bang
-from .dung_bang import _mo_ta_mo_ho, dung_bang
+from .dung_bang import _mo_ta_mo_ho, dung_bang, LY_DO_NGOAI_SH
 from .ghi_excel import (GIAI_THICH_NHOM, LOAI_SO_LUONG_AM, LOAI_THIEU_NGAY,
                          LOAI_THIEU_SHIP_TO, LOAI_THIEU_SOLD_TO,
                          cap_nhat_canh_bao_dia_chi, doc_lai_canh_bao_sap, doc_lai_upload,
@@ -26,7 +26,10 @@ from .ghi_excel import (GIAI_THICH_NHOM, LOAI_SO_LUONG_AM, LOAI_THIEU_NGAY,
 from .nhan_dien_file import nhan_dien_thu_muc
 from . import trackasia_api
 from . import don_da_upload
+from . import plan_ctp
 
+
+LY_DO_THIEU_KHONG_SAP = "Không thấy trong file SAP"
 
 _GIO_VN = datetime.timezone(datetime.timedelta(hours=7))
 
@@ -122,7 +125,7 @@ def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh,
         print("  [!] Không đọc được bang_ma_tinh.csv — cột Tỉnh sẽ để trống.")
 
     print("\n[1/3] Doc file input")
-    tim_thay, bo_qua = nhan_dien_thu_muc(thu_muc_vao)
+    tim_thay, bo_qua, plan = nhan_dien_thu_muc(thu_muc_vao)
     for p in bo_qua:
         print(f"  [!] Bỏ qua '{p.name}' — không nhận diện được.")
 
@@ -155,8 +158,17 @@ def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh,
     if url_apps_script and not da_upload:
         print("  [!] Không tải được danh sách đã upload — bỏ qua bộ lọc lần này.")
     bo_qua = []
+    sh = None
+    if plan is not None:
+        try:
+            sh = plan_ctp.doc_ma_sh(plan)
+            print(f"  - PLAN: {plan.name} ({len(sh)} mã S/H) — chỉ upload các mã này")
+        except Exception as e:
+            print(f"  [!] Không đọc được cột S/H trong '{plan.name}' ({e}) — bỏ qua bộ lọc PLAN.")
+            sh = None
     dong, canh_bao = dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong,
-                               cfg, bang_tinh, tra_dc, bo_qua, da_upload=da_upload)
+                               cfg, bang_tinh, tra_dc, bo_qua, da_upload=da_upload,
+                               giu_lai=sh)
     if bo_qua:
         so_up = sum(1 for b in bo_qua if b["ly_do"] == "Đã upload ở lần trước")
         if so_up:
@@ -173,6 +185,12 @@ def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh,
                 print(f"      - {ly_do}: {n} đơn")
 
     if not dong:
+        if sh is not None and any(b["ly_do"] == LY_DO_NGOAI_SH for b in bo_qua):
+            raise LoiNguoiDung(
+                "Không còn đơn nào sau khi lọc theo cột S/H của file PLAN. "
+                "Có thể file PLAN không cùng đợt/tháng với 4 file SAP "
+                "(không mã 311 nào trong S/H khớp lô xuất này). Kiểm tra lại file PLAN."
+            )
         raise LoiNguoiDung(
             "Không dựng được dòng nào. Thường là do file Item và file DO không cùng một lô "
             "xuất (không có mã ODO nào trùng nhau). Kiểm tra lại 4 file có cùng đợt không."
@@ -194,6 +212,15 @@ def chay(thu_muc_vao, thu_muc_ra, duong_dan_config, duong_dan_bang_tinh,
                     theo_loai[c["loai"]] = theo_loai.get(c["loai"], 0) + 1
             for k, v in sorted(theo_loai.items(), key=lambda x: -x[1]):
                 print(f"      - {k}: {v} đơn")
+    if sh is not None:
+        thieu_sh = _canh_bao_thieu_sh(sh, {r["B"] for r in dong}, bo_qua)
+        if thieu_sh:
+            tong = sum(len(v) for v in thieu_sh.values())
+            print("\n" + "=" * 62)
+            print(f"  [!] {tong} mã trong cột S/H của PLAN KHÔNG có trong file upload:")
+            for ly_do, ds in thieu_sh.items():
+                print(f"      - {ly_do}: {', '.join(ds)}")
+            print("=" * 62)
     return duong_dan_ra
 
 
@@ -361,6 +388,25 @@ def _tinh_canh_bao_dia_chi_moi(d, kq):
         if "O" not in o_vang:
             o_vang.append("O")
     return {"_hang": d["_hang"], "canh_bao": canh_bao, "o_vang": o_vang}
+
+
+def _canh_bao_thieu_sh(sh, co_trong_output, bo_qua):
+    """-> dict[ly_do, list[ma_don]] cho các mã S/H không ra được trong file upload.
+
+    Mã không ra output: tra lý do từ bo_qua theo ma_don; không thấy ở đâu ->
+    'Không thấy trong file SAP'. Danh sách mã mỗi lý do sort tăng dần cho ổn định."""
+    ly_do_theo_ma = {}
+    for b in bo_qua:
+        md = b.get("ma_don", "")
+        if md and md not in ly_do_theo_ma:
+            ly_do_theo_ma[md] = b["ly_do"]
+    theo_ly_do = {}
+    for md in sh:
+        if md in co_trong_output:
+            continue
+        ly_do = ly_do_theo_ma.get(md, LY_DO_THIEU_KHONG_SAP)
+        theo_ly_do.setdefault(ly_do, []).append(md)
+    return {k: sorted(v) for k, v in theo_ly_do.items()}
 
 
 def _duong_dan_file_ra(thu_muc_ra):

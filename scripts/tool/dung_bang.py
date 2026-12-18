@@ -75,6 +75,9 @@ TINH_KET_HOP_CHUYEN_KHO = {chuan_ten(t) for t in (
 # nhóm DECO (mã 8 số), mã trống... — bị bỏ qua, không cảnh báo.
 TIEN_TO_MA_DON_STM = "311"
 
+# Lý do bỏ qua khi đơn không nằm trong cột S/H của file PLAN (file thứ 5 tuỳ chọn).
+LY_DO_NGOAI_SH = "Không có trong cột S/H của PLAN"
+
 # Địa chỉ nước ngoài: SAP có cột Ctr (mã quốc gia) khác VN, hoặc địa chỉ viết bằng chữ không
 # phải Latin (Hán/Nhật/Hàn/Thái/Nga/Ả Rập...). Địa chỉ tiếng Anh không dấu của VN (vd
 # "Dong Nai province", Language=EN nhưng Ctr=VN) vẫn là địa chỉ VN -> không bị loại.
@@ -124,11 +127,14 @@ MA_HANG_PHI = {
 
 
 def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh, tra_dc,
-              bo_qua=None, da_upload=None):
+              bo_qua=None, da_upload=None, giu_lai=None):
     """-> (dong, canh_bao)
 
-    bo_qua: list tuỳ chọn, hàm append {"odo", "ly_do"} cho mỗi ODO bị bỏ qua (mã đơn không
+    bo_qua: list tuỳ chọn, hàm append {"odo", "ma_don", "ly_do"} cho mỗi ODO bị bỏ qua (mã đơn không
             bắt đầu 311 / địa chỉ nước ngoài) để nơi gọi in log.
+
+    giu_lai: set tuỳ chọn các mã đơn 311 được phép giữ (lấy từ cột S/H của file PLAN).
+             None = không lọc. ma_don ngoài set -> bỏ qua với lý do LY_DO_NGOAI_SH.
 
     tra_dc: hàm (dia_chi_goc, ten_tinh_rg) -> dict(N, O, P, do_tin, ly_do) — xem
             scripts/tool/dia_chi_cu.py:tra_dia_chi(), cửa duy nhất để suy Tỉnh/Quận/Phường
@@ -167,9 +173,9 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
 
     dong, da_bao, da_bo_qua = [], set(), set()
 
-    def bo_qua_odo(odo, ly_do):
+    def bo_qua_odo(odo, ma_don, ly_do):
         if bo_qua is not None and odo not in da_bo_qua:
-            bo_qua.append({"odo": odo, "ly_do": ly_do})
+            bo_qua.append({"odo": odo, "ma_don": ma_don, "ly_do": ly_do})
         da_bo_qua.add(odo)
 
     def bao(odo, loai, chi_tiet=""):
@@ -189,16 +195,21 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
 
         ma_don = str(d.get(ten_cot_ma_don, "")).strip()
         if not ma_don.startswith(TIEN_TO_MA_DON_STM):
-            bo_qua_odo(odo, f"Mã đơn hàng '{ma_don}' không bắt đầu bằng {TIEN_TO_MA_DON_STM}")
+            bo_qua_odo(odo, ma_don,
+                       f"Mã đơn hàng '{ma_don}' không bắt đầu bằng {TIEN_TO_MA_DON_STM}")
+            continue
+
+        if giu_lai is not None and ma_don not in giu_lai:
+            bo_qua_odo(odo, ma_don, LY_DO_NGOAI_SH)
             continue
 
         if da_upload and ma_don in da_upload:
-            bo_qua_odo(odo, "Đã upload ở lần trước")
+            bo_qua_odo(odo, ma_don, "Đã upload ở lần trước")
             continue
 
         dia_chi = ghep_dia_chi(d, cfg.cot_dia_chi, cfg.cum_tu)
         if la_dia_chi_nuoc_ngoai(d, dia_chi):
-            bo_qua_odo(odo, "Địa chỉ nước ngoài / tiếng nước ngoài")
+            bo_qua_odo(odo, ma_don, "Địa chỉ nước ngoài / tiếng nước ngoài")
             continue
 
         # Số lượng <= 0: loại hẳn line khỏi file upload, không cảnh báo (user chốt 14/12/2026,
