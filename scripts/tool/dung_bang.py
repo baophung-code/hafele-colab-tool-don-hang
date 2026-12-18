@@ -152,14 +152,15 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
         if ma:
             ship_to.setdefault(ma, str(u.get("Ship-To", "")).strip())
 
-    ngay_kh, gio_xuat = {}, {}
+    # Ngày gửi y/c (cột D) luôn = ngày chạy tool; không còn lấy SO."Planned Pick Date"
+    # (user chốt 18/12/2026). Tính 1 lần, dùng cho mọi dòng.
+    hom_nay = datetime.datetime.combine(datetime.date.today(), datetime.time())
+
+    gio_xuat = {}
     for s in so_dong:
         odo = str(s.get("ERP Document", "")).strip()
         if not odo:
             continue
-        v = s.get(cfg.nguon_ngay)
-        if odo not in ngay_kh and isinstance(v, datetime.datetime):
-            ngay_kh[odo] = v
         g = s.get("Actual Time of Goods Issue")
         if odo not in gio_xuat and isinstance(g, datetime.time):
             gio_xuat[odo] = g
@@ -236,14 +237,11 @@ def dung_bang(do_ten_cot, do_dong, item_dong, so_dong, uom_dong, cfg, bang_tinh,
             danh_dau("Thiếu Mã Ship to", ["L"],
                       "SAP không có Ship-To cho mã đơn này (thường gặp nhóm DECO)")
 
-        ngay = ngay_kh.get(odo)
-        if ngay is None:
-            danh_dau("Thiếu ngày gửi / ETD (cột D, T)", ["D", "T"],
-                      f"SAP không có {cfg.nguon_ngay} cho đơn này")
-            cot_d = cot_t = ""
-        else:
-            cot_d = ngay
-            cot_t = ngay + datetime.timedelta(hours=cfg.etd_cong_gio)
+        # Ngày gửi y/c (D) luôn = ngày chạy tool; ETD (T) = ngày đó + etd_cong_gio (user chốt
+        # 18/12/2026, đổi hướng so với lấy SO."Planned Pick Date"). D/T luôn có nên BỎ cảnh báo
+        # "Thiếu ngày gửi / ETD".
+        cot_d = hom_nay
+        cot_t = hom_nay + datetime.timedelta(hours=cfg.etd_cong_gio)
         cot_u = ""   # ETA khong con dung - chot 14/10/2026
 
         rg = str(d.get("Rg", "")).strip()
